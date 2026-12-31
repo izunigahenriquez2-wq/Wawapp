@@ -22,7 +22,7 @@ export default function App() {
   const [notice, setNotice] = useState("¡Bienvenidos a vuestro reino!");
   const [roomInput, setRoomInput] = useState("");
   const [room, setRoom] = useState(() => stored("wawapp-room") || "");
-  const [me, setMe] = useState(() => { const saved = stored("wawapp-me"); return saved === "0" || saved === "1" ? Number(saved) : null; });
+  const [me, setMe] = useState(null);
   const [busy, setBusy] = useState(false);
   const link = useRef(null);
   const latest = useRef({ code: room, version: 0 });
