@@ -4,12 +4,12 @@ import { api, supabase, watchRoom } from "./lib/sync";
 import { commitChange, newRoomCode } from "./lib/room";
 
 const initial = {
-  players: [{ name: "Jugador 1", avatar: "🧙", xp: 0 }, { name: "Jugador 2", avatar: "🧝", xp: 0 }],
+  players: [{ name: "Ignacio", avatar: "🧙", xp: 0 }, { name: "Mary", avatar: "🧝", xp: 0 }],
   islandLevel: 1, gems: 0, unlocked: ["🧙", "🧝"],
   buildings: ["🏡"], game: { board: Array(9).fill(""), turn: "X", winner: "", moves: 0 },
   wins: 0, played: 0
 };
-const read = () => { try { return { ...initial, ...JSON.parse(localStorage.getItem("wawapp-state") || "{}") }; } catch { return initial; } };
+const read = () => { try { const saved = JSON.parse(localStorage.getItem("wawapp-state") || "{}"); const players = Array.isArray(saved.players) ? saved.players.map((p, i) => ({ ...p, name: !p.name || p.name === "Jugador 1" || p.name === "Jugador 2" ? initial.players[i]?.name || "Jugador" : p.name })) : initial.players; return { ...initial, ...saved, players }; } catch { return initial; } };
 const shared = state => Object.fromEntries(Object.keys(initial).map(k => [k, state[k] ?? initial[k]]));
 const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const avatars = ["🧙", "🧝", "🐉", "🦊", "🧚", "🦄", "🛡️", "🐱"];
@@ -22,7 +22,7 @@ export default function App() {
   const [notice, setNotice] = useState("¡Bienvenidos a vuestro reino!");
   const [roomInput, setRoomInput] = useState("");
   const [room, setRoom] = useState(() => stored("wawapp-room") || "");
-  const [me, setMe] = useState(() => Number(stored("wawapp-me") || 0));
+  const [me, setMe] = useState(() => { const saved = stored("wawapp-me"); return saved === "0" || saved === "1" ? Number(saved) : null; });
   const [busy, setBusy] = useState(false);
   const link = useRef(null);
   const latest = useRef({ code: room, version: 0 });
@@ -38,7 +38,7 @@ export default function App() {
     window.addEventListener("beforeinstallprompt", handler);
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
-  useEffect(() => { localStorage.setItem("wawapp-room", room); localStorage.setItem("wawapp-me", me); }, [room, me]);
+  useEffect(() => { localStorage.setItem("wawapp-room", room); if (me === null) localStorage.removeItem("wawapp-me"); else localStorage.setItem("wawapp-me", String(me)); }, [room, me]);
 
   // Aplica lo que viene del servidor, descartando respuestas viejas u otras salas.
   const receive = (code, remote) => {
@@ -101,7 +101,7 @@ export default function App() {
     try {
       const code = newRoomCode();
       if (!await api.create(code, shared(data))) throw new Error();
-      enterRoom(code, data, 1); setMe(0); setNotice("Sala creada. Comparte el código.");
+      enterRoom(code, data, 1); setNotice("Sala creada. Comparte el código.");
     } catch { setNotice("No se pudo crear la sala."); }
     finally { setBusy(false); }
   };
@@ -112,7 +112,7 @@ export default function App() {
     try {
       const found = await api.get(code);
       if (!found) { setNotice("No existe una sala con ese código."); return; }
-      enterRoom(code, found.state, found.version); setMe(1); setRoomInput(""); setNotice("¡Ya estás en la sala!");
+      enterRoom(code, found.state, found.version); setRoomInput(""); setNotice("¡Ya estás en la sala!");
     } catch { setNotice("No se pudo conectar. Revisa la conexión."); }
     finally { setBusy(false); }
   };
@@ -135,6 +135,22 @@ export default function App() {
     setShowSettings(false);
   };
   const install = async () => { if (installPrompt) { installPrompt.prompt(); setInstallPrompt(null); } else setNotice("En iPhone: Safari → Compartir → Añadir a pantalla de inicio."); };
+  const chooseProfile = index => { setMe(index); setNotice(`¡Hola, ${data.players[index].name}!`); };
+  const switchProfile = () => { setShowSettings(false); setMe(null); setTab("home"); };
+
+  if (me === null) return <div className="profile-picker">
+    <div className="picker-brand"><div className="brand-mark"><Sparkles size={22}/></div><div><b>Wawapp</b><small>DUO REALMS</small></div></div>
+    <div className="picker-content">
+      <small className="eyebrow">VUESTRO UNIVERSO COMPARTIDO</small>
+      <h1>¿Quién va a<br/><em>jugar hoy?</em></h1>
+      <p>Selecciona tu perfil para entrar a vuestro reino.</p>
+      <div className="picker-profiles">{data.players.map((p,i)=><button className="picker-profile" key={i} onClick={()=>chooseProfile(i)}>
+        <span className={`picker-avatar picker-avatar-${i}`}>{p.avatar}</span>
+        <b>{p.name}</b><small>{i===0?"Jugador 1":"Jugador 2"}</small>
+      </button>)}</div>
+      <div className="picker-foot">DOS PERFILES · UN MUNDO COMPARTIDO ✦</div>
+    </div>
+  </div>;
 
   return <div className="app-shell">
     <header className="topbar"><div className="brand"><div className="brand-mark"><Sparkles size={20}/></div><div><b>Wawapp</b><small>DUO REALMS</small></div></div><button className="icon-button" onClick={openSettings} aria-label="Configuración"><Settings size={20}/></button></header>
@@ -150,7 +166,7 @@ export default function App() {
     </main>
     <nav className="bottom-nav">{[{id:"home",icon:Home,label:"Inicio"},{id:"games",icon:Gamepad2,label:"Juegos"},{id:"adventure",icon:Map,label:"Isla"},{id:"profile",icon:Users,label:"Equipo"}].map(n=><button key={n.id} className={tab===n.id||((tab==="tic")&&n.id==="games")?"active":""} onClick={()=>setTab(n.id)}><n.icon size={20}/><small>{n.label}</small></button>)}</nav>
     {notice&&<div className="toast" onClick={()=>setNotice("")}>{notice}<X size={14}/></div>}
-    {showSettings&&<div className="modal-backdrop" onClick={()=>setShowSettings(false)}><div className="modal" onClick={e=>e.stopPropagation()}><div className="section-line"><h2>Configuración</h2><button className="icon-button" onClick={()=>setShowSettings(false)}><X/></button></div><label>Nombre jugador 1<input disabled={isOnline&&me!==0} value={draftNames[0]} onChange={e=>setDraftNames([e.target.value,draftNames[1]])}/></label><label>Nombre jugador 2<input disabled={isOnline&&me!==1} value={draftNames[1]} onChange={e=>setDraftNames([draftNames[0],e.target.value])}/></label><button className="primary wide" onClick={saveNames}>Guardar perfiles</button><p className="note">{isOnline ? "Los cambios se comparten con la sala." : "Los datos se guardan solo en este dispositivo."}</p></div></div>}
+    {showSettings&&<div className="modal-backdrop" onClick={()=>setShowSettings(false)}><div className="modal" onClick={e=>e.stopPropagation()}><div className="section-line"><h2>Configuración</h2><button className="icon-button" onClick={()=>setShowSettings(false)}><X/></button></div><label>Nombre jugador 1<input disabled={isOnline&&me!==0} value={draftNames[0]} onChange={e=>setDraftNames([e.target.value,draftNames[1]])}/></label><label>Nombre jugador 2<input disabled={isOnline&&me!==1} value={draftNames[1]} onChange={e=>setDraftNames([draftNames[0],e.target.value])}/></label><button className="primary wide" onClick={saveNames}>Guardar perfiles</button><button className="switch-profile" onClick={switchProfile}>Cambiar de perfil</button><p className="note">{isOnline ? "Los cambios se comparten con la sala." : "Los datos se guardan solo en este dispositivo."}</p></div></div>}
     <footer>WAWAPP · DUO REALMS <span>Hecho para dos ✦</span></footer>
   </div>;
 }
